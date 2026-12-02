@@ -5,6 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { searchBundesrecht } from '../client.js';
+import { formatErrorResponse, risErrorKind } from '../helpers.js';
 import { ThrottleQueueFullError, createThrottle } from '../throttle.js';
 import { PROJECT_URL, getUserAgent } from '../user-agent.js';
 
@@ -169,5 +170,16 @@ describe('client requests', () => {
     expect((init.headers as Record<string, string>)['User-Agent']).toContain(
       'contact: admin@example.org',
     );
+  });
+});
+
+describe('full queue as seen by the user', () => {
+  it('explains that the RIS interface sets the limit, in German', () => {
+    const error = new ThrottleQueueFullError(6);
+    const text = formatErrorResponse(error);
+    expect(text).toContain('Open-Government-Data-Schnittstelle');
+    expect(text).toContain('nicht an der Frage');
+    expect(text).toContain('10 bis 20 Sekunden');
+    expect(risErrorKind(error)).toBe('upstream');
   });
 });

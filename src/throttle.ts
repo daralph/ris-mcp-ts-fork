@@ -20,7 +20,7 @@
 export class ThrottleQueueFullError extends Error {
   constructor(maxQueue: number) {
     super(
-      `RIS request queue is full (${maxQueue} requests already waiting). The RIS allows one request every few seconds; try again shortly.`,
+      `RIS request queue is full (${maxQueue} requests already waiting). The Open Government Data interface of the RIS allows only about one request every few seconds, shared by all users of this server; try again in 10-20 seconds.`,
     );
     this.name = 'ThrottleQueueFullError';
   }

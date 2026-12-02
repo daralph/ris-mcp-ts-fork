@@ -9,6 +9,7 @@
  */
 
 import { risFetch } from './fetch-context.js';
+import { ThrottleQueueFullError } from './throttle.js';
 import type {
   NormalizedSearchResults,
   RawApiResponse,
@@ -245,7 +246,11 @@ async function requestOnce(
       throw e;
     }
 
-    if (e instanceof RISAPIError || e instanceof RISParsingError) {
+    if (
+      e instanceof RISAPIError ||
+      e instanceof RISParsingError ||
+      e instanceof ThrottleQueueFullError
+    ) {
       throw e;
     }
 
@@ -402,7 +407,7 @@ export async function getDocumentContent(
       throw e;
     }
 
-    if (e instanceof RISAPIError) {
+    if (e instanceof RISAPIError || e instanceof ThrottleQueueFullError) {
       throw e;
     }
 
