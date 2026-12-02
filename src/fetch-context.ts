@@ -11,6 +11,8 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
+import { createThrottle } from './throttle.js';
+
 export type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
 const storage = new AsyncLocalStorage<FetchLike>();
@@ -23,8 +25,44 @@ export function runWithFetch<T>(
   return fetchImpl === undefined ? fn() : storage.run(fetchImpl, fn);
 }
 
-/** The fetch for the current call: the host's override, otherwise the global one. */
+/**
+ * Average gap between two requests to the RIS. The operator's OGD FAQ allows at
+ * most 0.5 requests per second without parallel connections; a burst of
+ * `RIS_BURST` requests (default 3, one after the other) may go out first. `RIS_MIN_INTERVAL_MS=0`
+ * switches the throttle off (tests, or a deployment the operator has cleared
+ * with the RIS).
+ */
+const DEFAULT_MIN_INTERVAL_MS = 2000;
+/** Requests that may start back to back before the interval applies. */
+const DEFAULT_BURST = 3;
+/** Requests that may wait for their turn; roughly 12 s, inside the 30 s timeout. */
+const MAX_QUEUE = 6;
+
+function minIntervalMs(): number {
+  const raw = (process.env.RIS_MIN_INTERVAL_MS ?? '').trim();
+  return /^\d+$/.test(raw) ? Number(raw) : DEFAULT_MIN_INTERVAL_MS;
+}
+
+function burst(): number {
+  const raw = (process.env.RIS_BURST ?? '').trim();
+  return /^\d+$/.test(raw) && Number(raw) >= 1 ? Number(raw) : DEFAULT_BURST;
+}
+
+const upstreamThrottle = createThrottle({
+  intervalMs: minIntervalMs,
+  burst,
+  maxQueue: MAX_QUEUE,
+});
+
+/**
+ * The fetch for the current call: the host's override, otherwise the global one
+ * behind the RIS throttle. A host that supplies its own fetch owns the rate
+ * limit towards the RIS.
+ */
 export function risFetch(url: string, init: RequestInit): Promise<Response> {
   const override = storage.getStore();
-  return override === undefined ? fetch(url, init) : override(url, init);
+  if (override !== undefined) {
+    return override(url, init);
+  }
+  return upstreamThrottle.run(() => fetch(url, init), init.signal ?? undefined);
 }

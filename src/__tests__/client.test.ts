@@ -175,7 +175,10 @@ describe('searchBundesrecht', () => {
       expect.stringContaining('https://data.bka.gv.at/ris/api/v2.6/Bundesrecht'),
       expect.objectContaining({
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': expect.stringMatching(/^ris-mcp-ts-fork\/\S+ \(/),
+        },
       }),
     );
 

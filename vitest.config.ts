@@ -2,6 +2,9 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
+    // The RIS throttle (2 s between requests) would stall every test that
+    // reaches the client; throttle.test.ts exercises it directly.
+    env: { RIS_MIN_INTERVAL_MS: "0" },
     // ui/** belongs to vitest.ui.config.ts — it needs a DOM environment, which
     // this project deliberately does not provide. tests/host-sim/** belongs to
     // playwright.host.config.ts; its *.spec.ts files match vitest's default

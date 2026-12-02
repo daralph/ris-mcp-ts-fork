@@ -15,6 +15,7 @@ import type {
   RawDocumentReference,
   RawHitsInfo,
 } from './types.js';
+import { getUserAgent } from './user-agent.js';
 
 // =============================================================================
 // Custom Errors
@@ -216,6 +217,7 @@ async function requestOnce(
       method: 'GET',
       headers: {
         Accept: 'application/json',
+        'User-Agent': getUserAgent(),
       },
       signal: withTimeoutSignal(controller.signal, signal),
     });
@@ -377,6 +379,7 @@ export async function getDocumentContent(
   try {
     const response = await risFetch(url, {
       method: 'GET',
+      headers: { 'User-Agent': getUserAgent() },
       signal: withTimeoutSignal(controller.signal, signal),
     });
 
