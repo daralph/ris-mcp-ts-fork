@@ -14,13 +14,23 @@
  * long-run average stays at one request per interval. A waiting request whose
  * caller cancels leaves the queue without delaying the others, and a queue
  * that is already `maxQueue` deep rejects at once instead of letting callers
- * run into their own timeout.
+ * run into their own timeout. A request that has waited `maxWaitMs` is rejected
+ * the same way, so a slow RIS cannot hold callers longer than that.
+ *
+ * The queue lives in one process. With several replicas behind the same IP
+ * each has its own, so the combined rate is the single rate times the number
+ * of replicas: raise `RIS_MIN_INTERVAL_MS` to the interval times that number.
  */
 
 export class ThrottleQueueFullError extends Error {
-  constructor(maxQueue: number) {
+  /** `waitedMs` is set when the request gave up waiting, not when the queue was full. */
+  constructor(maxQueue: number, waitedMs?: number) {
+    const cause =
+      waitedMs === undefined
+        ? `RIS request queue is full (${maxQueue} requests already waiting).`
+        : `A RIS request waited ${Math.round(waitedMs / 1000)} s for its turn without getting it (the RIS may be slow).`;
     super(
-      `RIS request queue is full (${maxQueue} requests already waiting). The Open Government Data interface of the RIS allows only about one request every few seconds, shared by all users of this server; try again in 10-20 seconds.`,
+      `${cause} The Open Government Data interface of the RIS allows only about one request every few seconds, shared by all users of this server; try again in 10-20 seconds.`,
     );
     this.name = 'ThrottleQueueFullError';
   }
@@ -33,6 +43,13 @@ export interface ThrottleOptions {
   burst: () => number;
   /** Requests allowed to wait for their turn; the next one is rejected. */
   maxQueue: number;
+  /**
+   * Longest time a request may wait for its turn before it is rejected. Bounds
+   * the queue by time as well as by length: when the RIS answers slowly, six
+   * waiting requests would otherwise outlast their callers' timeouts. Unset or
+   * 0 means no limit. The request's own run time is not counted.
+   */
+  maxWaitMs?: number;
 }
 
 export interface Throttle {
@@ -88,15 +105,32 @@ export function createThrottle(options: ThrottleOptions): Throttle {
         release = resolve;
       });
 
+      // The wait ends when the caller cancels or, if set, when it has waited too long.
+      const wait = new AbortController();
+      const forwardAbort = (): void => wait.abort(signal?.reason);
+      if (signal?.aborted) {
+        forwardAbort();
+      } else {
+        signal?.addEventListener('abort', forwardAbort, { once: true });
+      }
+      const maxWaitMs = options.maxWaitMs ?? 0;
+      const timer =
+        maxWaitMs > 0
+          ? setTimeout(
+              () => wait.abort(new ThrottleQueueFullError(options.maxQueue, maxWaitMs)),
+              maxWaitMs,
+            )
+          : undefined;
+
       try {
-        await abortable(previous, signal);
+        await abortable(previous, wait.signal);
         const burst = Math.max(1, options.burst());
         if (tokens === undefined) {
           lastRefill = Date.now();
         }
         refill(intervalMs, burst);
         if ((tokens ?? 0) < 1) {
-          await sleep((1 - (tokens ?? 0)) * intervalMs, signal);
+          await sleep((1 - (tokens ?? 0)) * intervalMs, wait.signal);
           refill(intervalMs, burst);
         }
         tokens = Math.max(0, (tokens ?? 1) - 1);
@@ -106,6 +140,9 @@ export function createThrottle(options: ThrottleOptions): Throttle {
         // cancelled waiter never lets its successor overlap with it.
         void previous.then(release);
         throw error;
+      } finally {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', forwardAbort);
       }
 
       waiting--;

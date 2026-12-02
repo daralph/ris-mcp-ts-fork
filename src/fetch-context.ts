@@ -27,16 +27,20 @@ export function runWithFetch<T>(
 
 /**
  * Average gap between two requests to the RIS. The operator's OGD FAQ allows at
- * most 0.5 requests per second without parallel connections; a burst of
- * `RIS_BURST` requests (default 3, one after the other) may go out first. `RIS_MIN_INTERVAL_MS=0`
+ * most 0.5 requests per second without parallel connections. By default every
+ * request keeps that gap; `RIS_BURST` (a number of at least 1, smaller or
+ * invalid values mean 1) lets that many go out back to back first, for an
+ * operator who has agreed a higher rate with the RIS. `RIS_MIN_INTERVAL_MS=0`
  * switches the throttle off (tests, or a deployment the operator has cleared
  * with the RIS).
  */
 const DEFAULT_MIN_INTERVAL_MS = 2000;
 /** Requests that may start back to back before the interval applies. */
-const DEFAULT_BURST = 3;
-/** Requests that may wait for their turn; roughly 12 s, inside the 30 s timeout. */
+const DEFAULT_BURST = 1;
+/** Requests that may wait for their turn. */
 const MAX_QUEUE = 6;
+/** Longest wait for a turn; leaves room for the 30 s request timeout of the caller. */
+const MAX_WAIT_MS = 20_000;
 
 function minIntervalMs(): number {
   const raw = (process.env.RIS_MIN_INTERVAL_MS ?? '').trim();
@@ -45,13 +49,15 @@ function minIntervalMs(): number {
 
 function burst(): number {
   const raw = (process.env.RIS_BURST ?? '').trim();
-  return /^\d+$/.test(raw) && Number(raw) >= 1 ? Number(raw) : DEFAULT_BURST;
+  // createThrottle lifts anything below 1 to 1, so "0" means strict, not "off".
+  return /^\d+$/.test(raw) ? Number(raw) : DEFAULT_BURST;
 }
 
 const upstreamThrottle = createThrottle({
   intervalMs: minIntervalMs,
   burst,
   maxQueue: MAX_QUEUE,
+  maxWaitMs: MAX_WAIT_MS,
 });
 
 /**
