@@ -26,6 +26,17 @@ export function formatErrorResponse(error: unknown): string {
     );
   }
 
+  if (error instanceof ThrottleQueueFullError && error.waitedMs !== undefined) {
+    return (
+      '**Hinweis:** Die Abfrage wurde nicht ausgeführt, weil sie zu lange auf eine ' +
+      'frühere Anfrage an das RIS warten musste.\n\n' +
+      'Das liegt nicht an der Frage: Das RIS antwortet gerade langsam, und dieser Server ' +
+      'stellt seine Anfragen an die Open-Government-Data-Schnittstelle (OGD) nacheinander.\n\n' +
+      'Bitte warte 10 bis 20 Sekunden und stelle die Anfrage dann noch einmal. ' +
+      'Wenn es eilt, kannst du direkt auf https://www.ris.bka.gv.at suchen.'
+    );
+  }
+
   if (error instanceof ThrottleQueueFullError) {
     return (
       '**Hinweis:** Die Abfrage wurde nicht ausgeführt, weil gerade zu viele Anfragen ' +

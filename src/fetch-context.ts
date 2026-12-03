@@ -42,7 +42,10 @@ const DEFAULT_MIN_INTERVAL_MS = 0;
 const DEFAULT_BURST = 3;
 /** Requests that may wait for their turn. */
 const MAX_QUEUE = 6;
-/** Longest wait for a turn; leaves room for the 30 s request timeout of the caller. */
+/**
+ * Longest wait for a turn. The caller's own 30 s request timeout starts only when the
+ * turn begins (`onStart`), so a throttled call ends after at most the two together.
+ */
 const MAX_WAIT_MS = 20_000;
 
 function minIntervalMs(): number {
@@ -65,13 +68,42 @@ const upstreamThrottle = createThrottle({
 
 /**
  * The fetch for the current call: the host's override, otherwise the global one
- * behind the RIS throttle (a pass-through unless `RIS_MIN_INTERVAL_MS` is set). A host that supplies its own fetch owns the rate
- * limit towards the RIS.
+ * behind the RIS throttle (a pass-through unless `RIS_MIN_INTERVAL_MS` is set).
+ * A host that supplies its own fetch owns the rate limit towards the RIS.
+ *
+ * `onStart` runs when the request actually goes out, which with the throttle on
+ * is after its wait in the queue: callers start their request timeout there, so
+ * time spent waiting for a turn is not taken from the RIS's time to answer.
+ *
+ * With the throttle on, the turn covers the whole exchange: the body is read
+ * before the next request may start. `fetch` settles when the headers arrive,
+ * and handing the turn on then would let the next request open a connection
+ * while this body is still downloading, which is the parallel connection the
+ * throttle exists to prevent.
  */
-export function risFetch(url: string, init: RequestInit): Promise<Response> {
+export function risFetch(url: string, init: RequestInit, onStart?: () => void): Promise<Response> {
   const override = storage.getStore();
   if (override !== undefined) {
+    onStart?.();
     return override(url, init);
   }
-  return upstreamThrottle.run(() => fetch(url, init), init.signal ?? undefined);
+  if (minIntervalMs() <= 0) {
+    onStart?.();
+    return fetch(url, init);
+  }
+  return upstreamThrottle.run(async () => {
+    onStart?.();
+    return buffered(await fetch(url, init));
+  }, init.signal ?? undefined);
+}
+
+/** The same response with its body already downloaded. */
+async function buffered(response: Response): Promise<Response> {
+  const body = await response.arrayBuffer();
+  // A null body keeps statuses that must not carry one (204, 304) constructible.
+  return new Response(body.byteLength === 0 ? null : body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
 }

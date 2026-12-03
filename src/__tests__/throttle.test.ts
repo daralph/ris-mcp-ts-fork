@@ -4,7 +4,8 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { searchBundesrecht } from '../client.js';
+import { getDocumentByNumber, searchBundesrecht } from '../client.js';
+import { risFetch, runWithFetch } from '../fetch-context.js';
 import { formatErrorResponse, risErrorKind } from '../helpers.js';
 import { ThrottleQueueFullError, createThrottle } from '../throttle.js';
 import { PROJECT_URL, getUserAgent } from '../user-agent.js';
@@ -139,6 +140,20 @@ describe('createThrottle', () => {
     await expect(third).resolves.toBe('third');
   });
 
+  it('survives a wall clock that steps backwards', async () => {
+    const throttle = createThrottle({
+      intervalMs: () => 1000,
+      burst: () => 1,
+      maxQueue: 6,
+      maxWaitMs: 5000,
+    });
+    await throttle.run(async () => 'first');
+    vi.setSystemTime(Date.now() - 600_000);
+    const second = throttle.run(async () => 'second');
+    await vi.advanceTimersByTimeAsync(1000);
+    await expect(second).resolves.toBe('second');
+  });
+
   it('passes through when the interval is 0', async () => {
     const throttle = make(0);
     const task = vi.fn(async () => 'ok');
@@ -210,7 +225,127 @@ describe('client requests', () => {
   });
 });
 
+const EMPTY_RESULT = JSON.stringify({
+  OgdSearchResult: {
+    OgdDocumentResults: {
+      Hits: { '@pageNumber': '1', '@pageSize': '10', '#text': '0' },
+    },
+  },
+});
+
+/** A response whose headers are there at once and whose body ends on `finish()`. */
+function slowBody(text: string): { response: Response; finish: () => void } {
+  let finish!: () => void;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      finish = (): void => {
+        controller.enqueue(new TextEncoder().encode(text));
+        controller.close();
+      };
+    },
+  });
+  return { response: new Response(body, { status: 200 }), finish };
+}
+
+const tick = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('risFetch with the throttle on', () => {
+  beforeEach(() => {
+    vi.stubEnv('RIS_MIN_INTERVAL_MS', '1');
+    vi.stubEnv('RIS_BURST', '3');
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('holds the turn until the body has been downloaded', async () => {
+    const slow = slowBody('first');
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(slow.response)
+      .mockResolvedValueOnce(new Response('second', { status: 200 }));
+    vi.stubGlobal('fetch', mockFetch);
+
+    const first = risFetch('https://data.bka.gv.at/a', {});
+    const second = risFetch('https://data.bka.gv.at/b', {});
+    await tick(30);
+    // Headers of the first are long there; its body is not, so the second waits.
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+
+    slow.finish();
+    expect(await (await first).text()).toBe('first');
+    expect(await (await second).text()).toBe('second');
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps status and an empty body intact', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 304 })));
+    const response = await risFetch('https://data.bka.gv.at/a', {});
+    expect(response.status).toBe(304);
+    expect(await response.text()).toBe('');
+  });
+
+  it('reports the start of a request only when its turn begins', async () => {
+    const slow = slowBody('first');
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(slow.response)
+      .mockResolvedValueOnce(new Response('second', { status: 200 }));
+    vi.stubGlobal('fetch', mockFetch);
+    const firstStarted = vi.fn();
+    const secondStarted = vi.fn();
+
+    const first = risFetch('https://data.bka.gv.at/a', {}, firstStarted);
+    const second = risFetch('https://data.bka.gv.at/b', {}, secondStarted);
+    await tick(30);
+    // The caller's timeout hangs on this callback: no clock runs while queued.
+    expect(firstStarted).toHaveBeenCalledTimes(1);
+    expect(secondStarted).not.toHaveBeenCalled();
+
+    slow.finish();
+    await Promise.all([first, second]);
+    expect(secondStarted).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives a queued search its whole timeout once it starts', async () => {
+    const slow = slowBody(EMPTY_RESULT);
+    const mockFetch = vi
+      .fn()
+      .mockResolvedValueOnce(slow.response)
+      .mockResolvedValueOnce(new Response(EMPTY_RESULT, { status: 200 }));
+    vi.stubGlobal('fetch', mockFetch);
+
+    const first = searchBundesrecht({ Suchworte: 'a' });
+    // 40 ms timeout, 80 ms in the queue behind the first: no timeout, no retry.
+    const second = searchBundesrecht({ Suchworte: 'b' }, 40);
+    await tick(80);
+    slow.finish();
+    await expect(first).resolves.toBeDefined();
+    await expect(second).resolves.toBeDefined();
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('a document fetch the throttle turned away', () => {
+  it('is not reported as a failed direct fetch, so no fallback search follows', async () => {
+    const rejecting = async (): Promise<Response> => {
+      throw new ThrottleQueueFullError(6);
+    };
+    await expect(
+      runWithFetch(rejecting, () => getDocumentByNumber('NOR40000001')),
+    ).rejects.toBeInstanceOf(ThrottleQueueFullError);
+  });
+});
+
 describe('full queue as seen by the user', () => {
+  it('names a slow RIS, not a crowded queue, when a request waited too long', () => {
+    const text = formatErrorResponse(new ThrottleQueueFullError(6, 20_000));
+    expect(text).toContain('antwortet gerade langsam');
+    expect(text).not.toContain('zu viele Anfragen');
+    expect(text).toContain('10 bis 20 Sekunden');
+  });
+
   it('explains in German that this server spaces its RIS requests, without blaming the RIS', () => {
     const error = new ThrottleQueueFullError(6);
     const text = formatErrorResponse(error);

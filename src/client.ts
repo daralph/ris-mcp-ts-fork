@@ -211,17 +211,26 @@ async function requestOnce(
   signal?: AbortSignal,
 ): Promise<NormalizedSearchResults> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeout);
+  // Started by risFetch when the request goes out, not while it waits for its
+  // turn in the RIS throttle: the RIS gets the whole timeout to answer.
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const startTimeout = (): void => {
+    timeoutId = setTimeout(() => controller.abort(), timeout);
+  };
 
   try {
-    const response = await risFetch(url, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        'User-Agent': getUserAgent(),
+    const response = await risFetch(
+      url,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/json',
+          'User-Agent': getUserAgent(),
+        },
+        signal: withTimeoutSignal(controller.signal, signal),
       },
-      signal: withTimeoutSignal(controller.signal, signal),
-    });
+      startTimeout,
+    );
 
     clearTimeout(timeoutId);
 
@@ -379,14 +388,22 @@ export async function getDocumentContent(
   signal?: AbortSignal,
 ): Promise<string> {
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), timeout);
+  // See requestOnce: the timeout starts when the request goes out.
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const startTimeout = (): void => {
+    timeoutId = setTimeout(() => controller.abort(), timeout);
+  };
 
   try {
-    const response = await risFetch(url, {
-      method: 'GET',
-      headers: { 'User-Agent': getUserAgent() },
-      signal: withTimeoutSignal(controller.signal, signal),
-    });
+    const response = await risFetch(
+      url,
+      {
+        method: 'GET',
+        headers: { 'User-Agent': getUserAgent() },
+        signal: withTimeoutSignal(controller.signal, signal),
+      },
+      startTimeout,
+    );
 
     clearTimeout(timeoutId);
 
@@ -616,6 +633,12 @@ export async function getDocumentByNumber(
     // Reporting a cancellation as a failed direct fetch would send the caller
     // into its fallback search — a second round-trip nobody is waiting for.
     if (signal?.aborted) {
+      throw e;
+    }
+
+    // Likewise a request the throttle turned away: the fallback search would
+    // join the same queue that just had no room for this one.
+    if (e instanceof ThrottleQueueFullError) {
       throw e;
     }
 

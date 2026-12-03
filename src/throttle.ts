@@ -24,7 +24,9 @@
  */
 
 export class ThrottleQueueFullError extends Error {
-  /** `waitedMs` is set when the request gave up waiting, not when the queue was full. */
+  /** Set when the request gave up waiting for its turn, unset when the queue was full. */
+  readonly waitedMs?: number;
+
   constructor(maxQueue: number, waitedMs?: number) {
     const cause =
       waitedMs === undefined
@@ -34,6 +36,7 @@ export class ThrottleQueueFullError extends Error {
       `${cause} This server is set to space its requests to the RIS, shared by all its users; try again in 10-20 seconds.`,
     );
     this.name = 'ThrottleQueueFullError';
+    this.waitedMs = waitedMs;
   }
 }
 
@@ -85,7 +88,10 @@ export function createThrottle(options: ThrottleOptions): Throttle {
 
   const refill = (intervalMs: number, burst: number): void => {
     const now = Date.now();
-    tokens = Math.min(burst, (tokens ?? burst) + (now - lastRefill) / intervalMs);
+    // Never negative: a wall clock that steps back (NTP, a resumed VM) must not
+    // turn into a token debt that locks every request out until time catches up.
+    const elapsed = Math.max(0, now - lastRefill);
+    tokens = Math.min(burst, (tokens ?? burst) + elapsed / intervalMs);
     lastRefill = now;
   };
 
