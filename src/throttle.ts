@@ -1,13 +1,14 @@
 /**
  * Serial request throttle for the RIS OGD interface.
  *
- * The RIS operator's OGD FAQ (https://www.ris.bka.gv.at/UI/Ogd.aspx) allows at
- * most 0.5 requests per second and no parallel connections, and reserves the
- * right to block an IP that ignores this. A server that fronts many users from
- * one IP (LibreChat, stateless mode) can exceed that easily, because the
- * per-session limit in `http.ts` only bounds one client, not the sum.
+ * For mass downloads the RIS operator's OGD FAQ
+ * (https://www.ris.bka.gv.at/UI/Ogd.aspx) allows at most 0.5 requests per
+ * second and no parallel connections, and reserves the right to block an IP
+ * that ignores this. A deployment that fetches in bulk switches this throttle
+ * on (`RIS_MIN_INTERVAL_MS`, see `fetch-context.ts`); it is off by default,
+ * because interactive lookups are not a mass download.
  *
- * Every request therefore passes through one queue per process: it starts only
+ * When on, every request passes through one queue per process: it starts only
  * when the previous request has settled (never two at once) and a token is
  * free. Tokens refill at one per `intervalMs` up to `burst`, so a short run of
  * requests (a model firing three searches at once) is not held back, while the
@@ -30,7 +31,7 @@ export class ThrottleQueueFullError extends Error {
         ? `RIS request queue is full (${maxQueue} requests already waiting).`
         : `A RIS request waited ${Math.round(waitedMs / 1000)} s for its turn without getting it (the RIS may be slow).`;
     super(
-      `${cause} The Open Government Data interface of the RIS allows only about one request every few seconds, shared by all users of this server; try again in 10-20 seconds.`,
+      `${cause} This server is set to space its requests to the RIS, shared by all its users; try again in 10-20 seconds.`,
     );
     this.name = 'ThrottleQueueFullError';
   }

@@ -26,17 +26,18 @@ export function runWithFetch<T>(
 }
 
 /**
- * Average gap between two requests to the RIS, never two at once. The operator's
- * OGD FAQ names 0.5 requests per second for mass downloads; the default is one
- * request per second on average, which a one-minute test against the RIS
- * (60 of 60 answered, no error, no limit header) went through cleanly. A
- * deployment the operator has agreed another rate with the RIS for sets it with
- * `RIS_MIN_INTERVAL_MS` (`0` switches the throttle off: tests, or a deployment
- * the operator has cleared with the RIS). `RIS_BURST` (a number of at least 1,
- * smaller or invalid values mean 1) lets that many requests go out back to back
- * first, so several searches fired at once by a model are not held back.
+ * Optional throttle towards the RIS, off by default. The operator's OGD FAQ
+ * sets its limits (0.5 requests per second, no parallel connections, off-hours
+ * only) for mass downloads and asks for an announcement only beyond use
+ * "comparable to manual use". Interactive lookups on behalf of people are that
+ * kind of use (measured in one deployment: at most 30 tool calls a day), and a
+ * strictly serial queue would let a single slow RIS answer hold up every user.
+ * A deployment that does fetch in bulk sets `RIS_MIN_INTERVAL_MS` to the
+ * average gap between two requests (2000 for the FAQ's rate); requests then
+ * also never overlap. `RIS_BURST` (a number of at least 1, smaller or invalid
+ * values mean 1) lets that many requests go out back to back first.
  */
-const DEFAULT_MIN_INTERVAL_MS = 1000;
+const DEFAULT_MIN_INTERVAL_MS = 0;
 /** Requests that may start back to back before the interval applies. */
 const DEFAULT_BURST = 3;
 /** Requests that may wait for their turn. */
@@ -64,7 +65,7 @@ const upstreamThrottle = createThrottle({
 
 /**
  * The fetch for the current call: the host's override, otherwise the global one
- * behind the RIS throttle. A host that supplies its own fetch owns the rate
+ * behind the RIS throttle (a pass-through unless `RIS_MIN_INTERVAL_MS` is set). A host that supplies its own fetch owns the rate
  * limit towards the RIS.
  */
 export function risFetch(url: string, init: RequestInit): Promise<Response> {
