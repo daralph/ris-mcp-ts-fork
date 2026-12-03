@@ -357,6 +357,9 @@ All optional, set as environment variables (see [`.env.example`](.env.example)):
 | `RATE_LIMIT_PER_MINUTE` | `60` | Requests per minute per MCP session (per client IP before a session exists, and always in stateless mode). Raise it when many users share one client IP, e.g. a LibreChat server in stateless mode. Anything that is not a positive integer falls back to 60. |
 | `ALLOWED_ORIGINS` | *(empty)* | Browser origins allowed to call `/mcp`, comma-separated, exact match. Only needed for clients that run in a browser; enables CORS for exactly these origins. See below. |
 | `PORT` | `3000` | Listen port. |
+| `RIS_APP_NAME`, `RIS_CONTACT` | *(empty)* | Name of your system and a contact (e-mail or phone) for the User-Agent sent to the RIS, so its operator can see who is calling and reach you before blocking an IP. Set them in the environment, never in a public repository. |
+| `RIS_MIN_INTERVAL_MS` | `0` | Throttle towards the RIS, off by default. Only for bulk fetching: the average gap between two requests in milliseconds (`2000` for the rate the RIS asks of mass downloads); requests then never overlap. The queue is per process. |
+| `RIS_BURST` | `3` | With the throttle on: requests that may go out back to back before the gap applies. `1` = strict. |
 
 What to know before connecting a client:
 
@@ -385,6 +388,8 @@ services:
       MCP_STATELESS: "true"          # LibreChat renders no widget, and many users share one IP
       RATE_LIMIT_PER_MINUTE: "600"
       MCP_AUTH_TOKEN: ${RIS_MCP_AUTH_TOKEN:-}
+      RIS_APP_NAME: ${RIS_APP_NAME:-}   # who is calling the RIS (User-Agent)
+      RIS_CONTACT: ${RIS_CONTACT:-}     # how the RIS can reach you
 ```
 
 ```yaml

@@ -1,11 +1,13 @@
 # Neben die docker-compose.yml der LibreChat legen (Docker Compose bindet die
 # Override-Datei automatisch ein).
 #
-# Zwei optionale Variablen in der .env der LibreChat:
+# Optionale Variablen in der .env der LibreChat:
 #   RIS_MCP_IMAGE_TAG   Image-Tag (Standard: stable); für nachvollziehbare Stände
 #                       einen festen Tag setzen, z. B. fork-1.9.0-1
 #   RIS_MCP_AUTH_TOKEN  Bearer-Token für /mcp; leer = ohne Token (der Dienst ist
 #                       nur im Compose-Netz erreichbar)
+#   RIS_APP_NAME        Name des Systems für den User-Agent gegenüber dem RIS
+#   RIS_CONTACT         Kontakt (E-Mail oder Telefon) für den User-Agent
 services:
   api:
     volumes:
@@ -34,3 +36,9 @@ services:
       # Optional. RIS_MCP_AUTH_TOKEN auch in die .env der LibreChat eintragen,
       # damit die librechat.yaml darauf verweisen kann.
       MCP_AUTH_TOKEN: ${RIS_MCP_AUTH_TOKEN:-}
+      # Wer abfragt und wie das RIS die Betreiber:innen erreicht (User-Agent).
+      RIS_APP_NAME: ${RIS_APP_NAME:-}
+      RIS_CONTACT: ${RIS_CONTACT:-}
+      # Drossel gegenüber dem RIS, im Standard aus; nur für Massenabrufe.
+      RIS_MIN_INTERVAL_MS: ${RIS_MIN_INTERVAL_MS:-0}
+      RIS_BURST: ${RIS_BURST:-3}
