@@ -65,6 +65,9 @@ Aus `examples/librechat/docker-compose.override.yml`:
   (`MCP_STATELESS: 'true'`) und übersteht Neustarts ohne Sitzungsverlust.
 - Alle Nutzer:innen kommen aus Sicht des Servers von einer IP. Das Beispiel setzt darum
   `RATE_LIMIT_PER_MINUTE: '600'` statt des Standards 60.
+- `RIS_APP_NAME` und `RIS_CONTACT` in der `.env` der LibreChat setzen: Der Server nennt
+  beides im User-Agent gegenüber dem RIS, damit dessen Betrieb sieht, wer abfragt, und sich
+  melden kann. Die Drossel (`RIS_MIN_INTERVAL_MS`) bleibt aus; sie ist nur für Massenabrufe.
 - **Pflicht:** `ris-mcp:3000` in `librechat.yaml` unter `mcpSettings.allowedAddresses`
   eintragen. Ohne den Eintrag blockiert der SSRF-Schutz der LibreChat den internen
   Dienstnamen (`Domain "http://ris-mcp:3000" is not allowed`) und der Server erscheint mit

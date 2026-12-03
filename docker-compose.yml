@@ -19,5 +19,10 @@ services:
       MCP_AUTH_TOKEN: ${MCP_AUTH_TOKEN:-}
       RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-60}
       ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+      RIS_APP_NAME: ${RIS_APP_NAME:-}
+      RIS_CONTACT: ${RIS_CONTACT:-}
+      # Throttle towards the RIS, off by default; only for bulk fetching (see .env.example).
+      RIS_MIN_INTERVAL_MS: ${RIS_MIN_INTERVAL_MS:-0}
+      RIS_BURST: ${RIS_BURST:-3}
     ports:
       - "127.0.0.1:${HOST_PORT:-3000}:3000"

@@ -8,6 +8,7 @@ import { RISAPIError, RISParsingError, RISTimeoutError } from './client.js';
 import { formatSearchResults, truncateResponse } from './formatting.js';
 import { parseSearchResults } from './parser.js';
 import { fitStructuredSearchPage } from './structured-search.js';
+import { ThrottleQueueFullError } from './throttle.js';
 import { type NormalizedSearchResults, limitToDokumenteProSeite } from './types.js';
 
 // =============================================================================
@@ -22,6 +23,29 @@ export function formatErrorResponse(error: unknown): string {
     return (
       '**Fehler:** Die Anfrage an das RIS hat zu lange gedauert.\n\n' +
       'Bitte versuche es erneut oder verwende spezifischere Suchparameter.'
+    );
+  }
+
+  if (error instanceof ThrottleQueueFullError && error.waitedMs !== undefined) {
+    return (
+      '**Hinweis:** Die Abfrage wurde nicht ausgeführt, weil sie zu lange auf eine ' +
+      'frühere Anfrage an das RIS warten musste.\n\n' +
+      'Das liegt nicht an der Frage: Das RIS antwortet gerade langsam, und dieser Server ' +
+      'stellt seine Anfragen an die Open-Government-Data-Schnittstelle (OGD) nacheinander.\n\n' +
+      'Bitte warte 10 bis 20 Sekunden und stelle die Anfrage dann noch einmal. ' +
+      'Wenn es eilt, kannst du direkt auf https://www.ris.bka.gv.at suchen.'
+    );
+  }
+
+  if (error instanceof ThrottleQueueFullError) {
+    return (
+      '**Hinweis:** Die Abfrage wurde nicht ausgeführt, weil gerade zu viele Anfragen ' +
+      'auf die Schnittstelle des RIS warten.\n\n' +
+      'Das liegt nicht an der Frage: Dieser Server stellt seine Anfragen an die ' +
+      'Open-Government-Data-Schnittstelle (OGD) des RIS nacheinander und mit Abstand, ' +
+      'und alle Nutzer:innen teilen sich diese Warteschlange.\n\n' +
+      'Bitte warte 10 bis 20 Sekunden und stelle die Anfrage dann noch einmal. ' +
+      'Wenn es eilt, kannst du direkt auf https://www.ris.bka.gv.at suchen.'
     );
   }
 
@@ -127,6 +151,7 @@ export type RisErrorKind =
 export function risErrorKind(error: unknown): RisErrorKind {
   if (error instanceof RISTimeoutError) return 'timeout';
   if (error instanceof RISParsingError) return 'parsing';
+  if (error instanceof ThrottleQueueFullError) return 'upstream';
   if (error instanceof RISAPIError) {
     const status = error.statusCode;
     return status !== undefined && status >= 400 && status < 500 ? 'client' : 'upstream';
