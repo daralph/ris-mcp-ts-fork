@@ -211,11 +211,13 @@ describe('client requests', () => {
 });
 
 describe('full queue as seen by the user', () => {
-  it('explains that the RIS interface sets the limit, in German', () => {
+  it('explains in German that this server spaces its RIS requests, without blaming the RIS', () => {
     const error = new ThrottleQueueFullError(6);
     const text = formatErrorResponse(error);
     expect(text).toContain('Open-Government-Data-Schnittstelle');
     expect(text).toContain('nicht an der Frage');
+    expect(text).toContain('Dieser Server');
+    expect(text).not.toContain('Der Betreiber erlaubt');
     expect(text).toContain('10 bis 20 Sekunden');
     expect(risErrorKind(error)).toBe('upstream');
   });

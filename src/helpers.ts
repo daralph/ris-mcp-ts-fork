@@ -28,11 +28,11 @@ export function formatErrorResponse(error: unknown): string {
 
   if (error instanceof ThrottleQueueFullError) {
     return (
-      '**Hinweis:** Die Abfrage wurde nicht ausgefuehrt, weil gerade zu viele Anfragen ' +
+      '**Hinweis:** Die Abfrage wurde nicht ausgeführt, weil gerade zu viele Anfragen ' +
       'auf die Schnittstelle des RIS warten.\n\n' +
-      'Das liegt nicht an der Frage, sondern an der Open-Government-Data-Schnittstelle (OGD) ' +
-      'des RIS: Der Betreiber erlaubt nur etwa eine Anfrage alle paar Sekunden und keine ' +
-      'parallelen Anfragen, und alle Nutzer:innen teilen sich dieses Kontingent.\n\n' +
+      'Das liegt nicht an der Frage: Dieser Server stellt seine Anfragen an die ' +
+      'Open-Government-Data-Schnittstelle (OGD) des RIS nacheinander und mit Abstand, ' +
+      'und alle Nutzer:innen teilen sich diese Warteschlange.\n\n' +
       'Bitte warte 10 bis 20 Sekunden und stelle die Anfrage dann noch einmal. ' +
       'Wenn es eilt, kannst du direkt auf https://www.ris.bka.gv.at suchen.'
     );
